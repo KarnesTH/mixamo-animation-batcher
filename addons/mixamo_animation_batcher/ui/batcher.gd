@@ -207,10 +207,11 @@ func _on_overwrite_custom_action(action: StringName) -> void:
 	_overwrite_dialog.hide()
 
 
-## Writes retargeting and animation save settings into the .import config
-## for [param fbx_path], targeting [param export_dir] for the .res output.
-## Sets SkeletonProfileHumanoid bone map, enables bone renaming, and
-## activates save_to_file for the mixamo_com animation track.
+## Writes animation save settings into the .import config for [param fbx_path],
+## targeting [param export_dir] for the .res output.
+## Only activates save_to_file for the mixamo_com animation track.
+## Retargeting is intentionally not applied here — use the mixamo_animation_retargeter
+## addon separately if bone renaming/retargeting is needed.
 func _apply_import_settings(fbx_path: String, export_dir: String) -> void:
 	var import_path := fbx_path + ".import"
 	var config := ConfigFile.new()
@@ -221,17 +222,15 @@ func _apply_import_settings(fbx_path: String, export_dir: String) -> void:
 	
 	var subresources: Dictionary = config.get_value("params", "_subresources", {})
 	
-	if "nodes" not in subresources:
-		subresources["nodes"] = {}
-	if "PATH:Skeleton3D" not in subresources["nodes"]:
-		subresources["nodes"]["PATH:Skeleton3D"] = {}
-	
-	var skel: Dictionary = subresources["nodes"]["PATH:Skeleton3D"]
-	skel["retarget/bone_map"] = _create_bone_map()
-	skel["retarget/bone_renamer/unique_node/skeleton_name"] = "Skeleton"
-	skel["retarget/bone_renamer/rename_bones"] = true
-	skel["retarget/remove_tracks/unmapped_bones"] = true
-	subresources["nodes"]["PATH:Skeleton3D"] = skel
+	# Clear any previously written retargeting node settings so they don't
+	# interfere with the raw animation export
+	if "nodes" in subresources and "PATH:Skeleton3D" in subresources["nodes"]:
+		var skel: Dictionary = subresources["nodes"]["PATH:Skeleton3D"]
+		skel.erase("retarget/bone_map")
+		skel.erase("retarget/bone_renamer/unique_node/skeleton_name")
+		skel.erase("retarget/bone_renamer/rename_bones")
+		skel.erase("retarget/remove_tracks/unmapped_bones")
+		subresources["nodes"]["PATH:Skeleton3D"] = skel
 	
 	if "animations" not in subresources:
 		subresources["animations"] = {}
@@ -242,7 +241,6 @@ func _apply_import_settings(fbx_path: String, export_dir: String) -> void:
 	var anim: Dictionary = subresources["animations"]["mixamo_com"]
 	anim["save_to_file/enabled"] = true
 	anim["save_to_file/path"] = res_path
-	anim["save_to_file/fallback_path"] = res_path
 	anim["save_to_file/keep_custom_tracks"] = ""
 	anim["settings/loop_mode"] = 1
 	subresources["animations"]["mixamo_com"] = anim
@@ -251,16 +249,6 @@ func _apply_import_settings(fbx_path: String, export_dir: String) -> void:
 	
 	if config.save(import_path) != OK:
 		push_warning("MixamoBatcher: Could not save import file: %s" % import_path)
-
-
-## Loads the pre-configured sample_bone_map.tres and duplicates its profile
-## so each FBX import gets an independent copy of the SkeletonProfileHumanoid.
-func _create_bone_map() -> BoneMap:
-	var source: BoneMap = load("res://addons/mixamo_animation_batcher/sample_bone_map.tres")
-	var bm: BoneMap = source.duplicate(true)
-	bm.resource_local_to_scene = true
-	bm.profile.resource_local_to_scene = true
-	return bm
 
 
 ## Triggers a single reimport of all processed FBX files, waits for
